@@ -1,0 +1,211 @@
+[
+  {
+    "id": 1,
+    "featured": true,
+    "title": "Vue 3 组合式 API 最佳实践",
+    "summary": "从一个可搜索的列表出发，分清原始状态、派生值和副作用，再把筛选逻辑抽成可复用的 composable。",
+    "category": "Vue",
+    "date": "2026-08-10",
+    "updatedAt": "2026-12-07",
+    "tags": ["Vue 3", "Composition API", "响应式"],
+    "content": [
+      {
+        "id": "derive-state",
+        "title": "先问：这个值需要单独存吗？",
+        "blocks": [
+          { "type": "p", "text": "一个带搜索框的文章列表有两份原始状态：文章数组和搜索词。筛选结果可以从它们算出来，不必再创建一个 ref 存结果，也不必用两个 watch 去同步。让 computed 管理派生值，这样更改搜索词或替换文章列表时，会走同一套规则。" },
+          { "type": "p", "text": "需要整体替换的数组和标量，优先用 ref；多个总是一起修改的字段，可以用 reactive 组织。同一个组件里不用刻意统一写法，先保证数据的来源清楚。" }
+        ]
+      },
+      {
+        "id": "extract-composable",
+        "title": "把筛选逻辑抽成 composable",
+        "blocks": [
+          { "type": "p", "text": "当搜索和匹配规则需要复用时，把逻辑抽成函数，参数依然传 ref，而不是在调用时传入 .value 的快照。返回对象里的 filtered 是 computed ref，解构后仍保留响应性。" },
+          { "type": "code", "language": "JavaScript", "label": "useFilteredList.js", "text": "import { computed } from 'vue'\n\nexport function useFilteredList(source, query) {\n  const filtered = computed(() => {\n    const term = query.value.trim().toLowerCase()\n    return source.value.filter(item =>\n      item.title.toLowerCase().includes(term)\n    )\n  })\n\n  return { filtered }\n}" },
+          { "type": "p", "text": "先在组件里写清楚逻辑，再抽取有明确输入输出的部分。视图层负责输入框、空状态和列表；composable 只管筛选结果，不依赖路由、页面 DOM 或组件实例。" }
+        ]
+      },
+      {
+        "id": "manage-effects",
+        "title": "把副作用放回 watch",
+        "blocks": [
+          { "type": "p", "text": "发请求、写缓存、操作 DOM 都不是计算属性的工作。需要在搜索词变更时发请求，就用 watch 显式声明依赖，并在回调的 onCleanup 中取消上一轮请求。否则，先发出的慢请求可能覆盖后发出的结果。" },
+          { "type": "list", "items": ["清空搜索词时，应还原完整列表。", "替换原始数组时，已输入的关键词应继续生效。", "异步搜索要分别处理请求中、无结果、失败和取消；取消不应显示错误。"] }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "title": "Node.js 性能优化：先测量，再动代码",
+    "summary": "用接口延迟、事件循环和内存三类指标缩小排查范围，避免还没找到瓶颈就盲目加缓存。",
+    "category": "Node.js",
+    "date": "2026-12-07",
+    "tags": ["Node.js", "性能", "可观测性"],
+    "content": [
+      {
+        "id": "baseline",
+        "title": "先确定哪条路径变慢",
+        "blocks": [
+          { "type": "p", "text": "只记平均耗时，少数特别慢的请求往往会被掩盖。先选一个可重复的业务路径，固定数据规模、并发数和测试时间，记录吞吐、错误率以及 P50、P95、P99 延迟。修改前后用相同条件跑，才知道变化是不是代码带来的。" },
+          { "type": "p", "text": "比如只有列表查询变慢，就先把总耗时分成查询、数据转换、响应发送三段。数据库等待变长和主线程计算变慢都可能拖慢接口，但修法不同。" }
+        ]
+      },
+      {
+        "id": "event-loop",
+        "title": "测量事件循环延迟",
+        "blocks": [
+          { "type": "p", "text": "用 Node.js 自带的 monitorEventLoopDelay 看事件循环能否及时处理任务。这个指标反映进程的调度延迟，不等于某个请求的耗时；最好和 CPU、GC 以及接口延迟一起看。" },
+          { "type": "code", "language": "JavaScript", "label": "event-loop-monitor.cjs", "text": "const { monitorEventLoopDelay } = require('node:perf_hooks')\n\nconst delay = monitorEventLoopDelay({ resolution: 20 })\ndelay.enable()\n\nsetInterval(() => {\n  const p99Ms = delay.percentile(99) / 1e6\n  console.log({ eventLoopP99Ms: Number(p99Ms.toFixed(1)) })\n  delay.reset()\n}, 5000).unref()" },
+          { "type": "p", "text": "把上面的探针放到实际运行的服务进程里。直方图返回纳秒，除以一百万才是毫秒。每五秒重置一次，让后面的数据反映当前窗口，而不是整个进程生命周期。" }
+        ]
+      },
+      {
+        "id": "choose-fix",
+        "title": "根据证据选择修法",
+        "blocks": [
+          { "type": "list", "items": ["事件循环延迟和 CPU 同时走高：先看同步计算、序列化和大对象转换；必要时把可拆分的 CPU 密集任务移到工作线程。", "事件循环正常，但外部请求耗时变长：看连接池、查询计划、请求超时和下游容量。", "空闲后内存仍持续上涨：先区分 RSS 和 V8 堆，再观察多次 GC 后的基线，排查没有上限的缓存或未清理的引用。"] },
+          { "type": "tip", "text": "一次只改一个变量，并在同样的负载下重新采样。优化成功看的是目标延迟与错误率，而不仅是单次请求更快。" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "title": "用 Docker 构建和部署静态前端",
+    "summary": "用两阶段镜像分离前端构建和静态托管，理解资源基路径与路由差异，并在本地验证产物。",
+    "category": "Docker",
+    "date": "2026-12-07",
+    "tags": ["Docker", "Nginx", "部署"],
+    "content": [
+      {
+        "id": "build-vs-serve",
+        "title": "构建工具不必跟着页面上线",
+        "blocks": [
+          { "type": "p", "text": "对静态前端来说，Node.js 用于安装依赖和构建；浏览器访问的只是生成后的 HTML、CSS、JavaScript 和图片。用两阶段构建可以把运行镜像和构建环境分开，不需要在运行镜像里放 node_modules。" },
+          { "type": "p", "text": "示例假设仓库含 package-lock.json、构建输出为 dist，并部署到域名根路径。如果 Vue CLI 配置曾为 GitHub 项目子路径生成资源，改在域名根路径托管前，需要让构建使用 publicPath: '/'。" }
+        ]
+      },
+      {
+        "id": "dockerfile",
+        "title": "两阶段 Dockerfile",
+        "blocks": [
+          { "type": "code", "language": "Dockerfile", "label": "Dockerfile", "text": "FROM node:22-alpine AS build\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM nginx:alpine\nCOPY --from=build /app/dist/ /usr/share/nginx/html/\nEXPOSE 80" },
+          { "type": "p", "text": "把清单文件先复制进去，通常只改业务代码时可复用依赖安装层。在 .dockerignore 中排除 node_modules、dist、.git、本地 .env 和统计数据库等运行数据，缩小构建上下文，也避免把私密配置带进构建层。" },
+          { "type": "code", "language": "Shell", "label": "本地预览", "text": "docker build -t frontend-preview .\ndocker run --rm -p 127.0.0.1:8088:80 frontend-preview" }
+        ]
+      },
+      {
+        "id": "check-routes",
+        "title": "不止检查首页能不能打开",
+        "blocks": [
+          { "type": "list", "items": ["打开首页，用浏览器网络面板确认脚本、样式和图片都不是 404。", "直接打开并刷新一条文章链接。Hash 路由的 # 后部分不会发送给服务器；History 路由需要为页面地址配置回退到 index.html。", "分别验证构建地址和统计地址是否正确。镜像里只有静态文件，不会自动启动统计服务。"] },
+          { "type": "tip", "text": "页面一刷新就白屏时，先看资源请求的 URL 与响应类型，再排查路由代码。脚本返回了 HTML，通常意味着静态路径或回退规则配错了。" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "title": "TypeScript 类型体操：从联合类型推导结果",
+    "summary": "从接口的加载、成功和失败状态出发，用判别联合、Extract 与 never 消除不可能的状态。",
+    "category": "TypeScript",
+    "date": "2026-12-07",
+    "tags": ["TypeScript", "类型系统", "前端实践"],
+    "content": [
+      {
+        "id": "model-states",
+        "title": "先建模，再考虑泛型工具",
+        "blocks": [
+          { "type": "p", "text": "如果分别维护 loading、data、error，可以轻易出现正在加载、已经返回结果又有错误的组合。把状态写成联合类型，单个 state 字段决定相关的数据必须存在哪一支。" },
+          { "type": "code", "language": "TypeScript", "label": "result.ts", "text": "type Result<T> =\n  | { state: 'loading' }\n  | { state: 'success'; data: T }\n  | { state: 'error'; message: string }\n\ntype Article = { title: string }\ntype ArticleResult = Result<Article>\ntype Failure = Extract<ArticleResult, { state: 'error' }>" },
+          { "type": "p", "text": "Extract 从联合中挑出能赋值给目标形状的分支。这里 Failure 是错误分支，不需要另写一份 message 的类型。只在成功状态读取 data，编译器就能帮你避免漏判定。" }
+        ]
+      },
+      {
+        "id": "exhaustive",
+        "title": "用 never 检查是否漏了状态",
+        "blocks": [
+          { "type": "code", "language": "TypeScript", "label": "同一文件：展示文案", "text": "function label(result: ArticleResult): string {\n  switch (result.state) {\n    case 'loading': return '加载中'\n    case 'success': return result.data.title\n    case 'error': return result.message\n    default: {\n      const unreachable: never = result\n      return unreachable\n    }\n  }\n}" },
+          { "type": "p", "text": "以后新增一个空数据状态，如果这里忘了加分支，default 里的 result 就不再是 never，编译器会提醒。不要用类型断言强行抹掉这个提示，它就是穷尽检查发挥作用的地方。" }
+        ]
+      },
+      {
+        "id": "runtime-boundary",
+        "title": "类型不能替你校验接口响应",
+        "blocks": [
+          { "type": "p", "text": "运行时的 JSON 不会因为写了 Result<Article> 就自动符合类型。对外部输入，先当作 unknown，检查对象形状与字段类型，确认后再放进状态模型。类型负责让内部使用方式正确，校验负责拒绝不可信输入。" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "title": "前端工程化：让每次改动都能验证",
+    "summary": "拆解一次前端改动从本地到构建产物的验证流程：锁定依赖、检查代码、验证产物，再复测关键交互。",
+    "category": "工程化",
+    "date": "2026-12-07",
+    "tags": ["工程化", "构建", "自动化测试"],
+    "content": [
+      {
+        "id": "consistent-install",
+        "title": "同一份提交，尽量得到同一份依赖",
+        "blocks": [
+          { "type": "p", "text": "多人协作时，先统一 Node.js 的版本范围和包管理器，再提交锁文件。CI 用 npm ci 安装锁文件记录的依赖；如果 package.json 和锁文件不匹配，应修正并一并提交，不要让 CI 临时选一个依赖版本继续跑。" },
+          { "type": "p", "text": "构建配置也应可复查。环境变量表示目标环境的差异，而不是替代版本控制。写进浏览器构建产物的内容都能被看到，前端环境变量不适合保存密钥。" }
+        ]
+      },
+      {
+        "id": "checks",
+        "title": "把验证拆成三层",
+        "blocks": [
+          { "type": "list", "items": ["Lint：快速发现规则问题，CI 检查时不要顺手修改源码。", "业务测试：覆盖真实的关键口径，比如读取阅读量不能增加计数、服务重启后已有计数不变。", "产物验证：在目标路径打开构建后的首页与文章页，检查首次加载、直接访问和刷新。"] },
+          { "type": "code", "language": "Shell", "label": "本博客的检查顺序", "text": "npm ci\nnpm run lint -- --no-fix\nnpm run test:analytics\nnpm run build" }
+        ]
+      },
+      {
+        "id": "check-the-build",
+        "title": "不要把构建成功当作运行成功",
+        "blocks": [
+          { "type": "p", "text": "构建时替换环境变量，不代表浏览器运行时就能正确初始化。统计地址为空时也要能打开博客，且不发送统计请求。对可选配置，至少验证未设置、设置正确、服务不可用三种情况。" },
+          { "type": "tip", "text": "发布前最值得保留的一项人工检查：用新会话打开构建产物，点击一篇文章并刷新，观察页面、资源和控制台。" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "title": "滑动窗口：最长无重复子串",
+    "summary": "把滑动窗口写成一个可以检查的不变量，用 abba 解释为什么左边界只能向右移动。",
+    "category": "算法",
+    "date": "2026-12-07",
+    "tags": ["算法", "滑动窗口", "JavaScript"],
+    "content": [
+      {
+        "id": "window-invariant",
+        "title": "先写下窗口必须满足的条件",
+        "blocks": [
+          { "type": "p", "text": "这里的窗口包含左右端点，要求其中没有重复字符。右端每次前进一步；如果新字符在当前窗口里出现过，就把左端移到上次出现位置的后一位。这样不用为每个起点重新扫描。" },
+          { "type": "p", "text": "容易错在 abba 的最后一个 a。之前遇到重复的 b 时，左端已经移到第二个 b。旧 a 在窗口外，如果把左端设为它的后一位，边界就会倒退，还把两个 b 放进窗口。" }
+        ]
+      },
+      {
+        "id": "implementation",
+        "title": "让左边界只向右移动",
+        "blocks": [
+          { "type": "code", "language": "JavaScript", "label": "longest-unique.js", "text": "function longestUnique(text) {\n  const lastSeen = new Map()\n  let left = 0\n  let right = 0\n  let best = 0\n\n  for (const char of text) {\n    left = Math.max(left, (lastSeen.get(char) ?? -1) + 1)\n    lastSeen.set(char, right)\n    best = Math.max(best, right - left + 1)\n    right += 1\n  }\n\n  return best\n}" },
+          { "type": "p", "text": "每个字符只处理一次，按 Map 操作平均为常数来估算，时间复杂度为 O(n)；额外空间与出现过的不同字符数成正比。for…of 按 Unicode 码点迭代；如果产品要求按用户视觉上的字符算，组合字符还需要按字素分割。" }
+        ]
+      },
+      {
+        "id": "verify-cases",
+        "title": "用反例验边界",
+        "blocks": [
+          { "type": "code", "language": "JavaScript", "label": "同一文件：样例验证", "text": "console.assert(longestUnique('') === 0)\nconsole.assert(longestUnique('aaaa') === 1)\nconsole.assert(longestUnique('abba') === 2)\nconsole.assert(longestUnique('a😀b😀c') === 3)" },
+          { "type": "tip", "text": "写窗口题时，先测试空输入、全相同、全不同、重复字符再次出现但已在窗口之外。它们能覆盖比一个常规示例更多的分支。" }
+        ]
+      }
+    ]
+  }
+]

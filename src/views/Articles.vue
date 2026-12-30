@@ -1,348 +1,145 @@
 <template>
-  <div class="articles-page">
-    <!-- 返回首页按钮 -->
-    <div class="back-home-fixed">
-      <el-button circle size="large" @click="$router.push('/')">
-        <el-icon><HomeFilled /></el-icon>
-      </el-button>
-    </div>
+  <div class="shell archive">
+    <header class="archive-heading">
+      <p class="kicker">ARTICLE INDEX</p>
+      <h1>文章索引</h1>
+      <p>按关键词、主题或标签查找技术笔记。</p>
+    </header>
 
-    <!-- 页面标题 -->
-    <section class="page-header">
-      <h1>技术文章</h1>
-      <p>记录学习历程，分享实战经验</p>
-    </section>
-
-    <!-- 搜索和筛选 -->
-    <section class="filter-section">
-      <div class="filter-container">
-        <el-input
-          v-model="searchKeyword"
-          placeholder="搜索文章标题..."
-          prefix-icon="Search"
-          clearable
-          class="search-input"
-        />
-        <div class="category-tags">
-          <el-tag
-            v-for="cat in categories"
-            :key="cat"
-            :type="activeCategory === cat ? 'primary' : 'info'"
-            class="category-tag"
-            round
-            @click="activeCategory = cat"
-          >
-            {{ cat }}
-          </el-tag>
+    <section class="filter-panel" aria-label="查找文章">
+      <form class="search-form" role="search" @submit.prevent="applySearch">
+        <label class="sr-only" for="post-search">搜索标题、摘要或标签</label>
+        <div class="search-input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.5 15.5 4 4" stroke-linecap="round"/></svg>
+          <input id="post-search" v-model="searchInput" type="search" maxlength="100" placeholder="搜索标题、摘要或标签…" />
         </div>
+        <button class="button button-primary" type="submit">搜索</button>
+      </form>
+      <div class="topic-filter" aria-label="主题过滤">
+        <button type="button" class="filter-chip" :aria-pressed="!selectedTopic" @click="applyFilters({ topic: null })">全部主题</button>
+        <button v-for="topic in topics" :key="topic.name" type="button" class="filter-chip" :aria-pressed="selectedTopic === topic.name" @click="applyFilters({ topic: topic.name })">{{ topic.name }}</button>
       </div>
     </section>
 
-    <!-- 文章列表 -->
-    <section class="articles-list">
-      <el-row :gutter="24" justify="center">
-        <el-col
-          v-for="article in filteredArticles"
-          :key="article.id"
-          :xs="24"
-          :sm="12"
-          :md="8"
-          class="article-col"
-        >
-          <el-card class="article-card" shadow="hover" @click="goDetail(article.id)">
-            <div class="article-cover">
-              <img :src="article.cover" />
-              <div class="article-category">{{ article.category }}</div>
-            </div>
-            <div class="article-body">
-              <h3 class="article-title">{{ article.title }}</h3>
-              <p class="article-summary">{{ article.summary }}</p>
-              <div class="article-meta">
-                <span class="article-date">
-                  <el-icon><Calendar /></el-icon> {{ article.date }}
-                </span>
-                <span class="article-views">
-                  <el-icon><View /></el-icon> {{ article.views }}
-                </span>
-              </div>
-            </div>
-          </el-card>
-        </el-col>
-      </el-row>
-    </section>
-
-    <!-- 分页 -->
-    <section class="pagination-section">
-      <el-pagination
-        background
-        layout="prev, pager, next"
-        :total="100"
-        :page-size="9"
-        class="center-pagination"
-      />
+    <section class="results" aria-labelledby="results-heading">
+      <div class="results-bar">
+        <div class="results-summary">
+          <h2 id="results-heading">文章</h2>
+          <p class="results-count" role="status">{{ filteredPosts.length }} 篇</p>
+        </div>
+        <label class="sort-control"><span>排序</span><select :value="order" @change="applyFilters({ sort: $event.target.value })"><option value="recent">最近更新</option><option value="oldest">最早更新</option></select></label>
+      </div>
+      <div v-if="activeTag || keyword" class="active-filters">
+        <button v-if="keyword" type="button" class="filter-chip selected" @click="clearSearch">关键词：{{ keyword }} <span aria-hidden="true">×</span><span class="sr-only">，清除关键词</span></button>
+        <button v-if="activeTag" type="button" class="filter-chip selected" @click="applyFilters({ tag: null })">标签：{{ activeTag }} <span aria-hidden="true">×</span><span class="sr-only">，清除标签</span></button>
+      </div>
+      <ul v-if="filteredPosts.length" class="post-list archive-list">
+        <li v-for="post in filteredPosts" :key="post.id" class="post-row archive-row">
+          <div class="post-meta">
+            <span class="post-topic">{{ post.category }}</span>
+            <time :datetime="articleDate(post)">{{ articleDate(post) }}</time>
+            <span>约 {{ estimateReadingMinutes(post.content) }} 分钟</span>
+            <span class="post-views">{{ readingCount(post.id) }} 次阅读</span>
+          </div>
+          <h3><router-link class="post-title" :to="articleLink(post)">{{ post.title }}</router-link></h3>
+          <p class="post-description">{{ post.summary }}</p>
+          <ul v-if="post.tags?.length" class="tags archive-tags" aria-label="文章标签">
+            <li v-for="tag in post.tags" :key="tag"><button class="tag tag-link" type="button" :aria-pressed="activeTag === tag" @click="applyFilters({ tag: activeTag === tag ? null : tag })">{{ tag }}</button></li>
+          </ul>
+        </li>
+      </ul>
+      <div v-else class="empty-panel archive-empty">
+        <h3>没有找到匹配的文章</h3>
+        <p>试试缩短关键词，或换一个主题。</p>
+        <button type="button" class="button button-secondary" @click="clearFilters">清除筛选</button>
+      </div>
     </section>
   </div>
 </template>
 
 <script>
-import { HomeFilled, Calendar, View } from '@element-plus/icons-vue'
+import { articleDate, articleLink, estimateReadingMinutes, publishedArticles, topics } from '../articleCatalog'
+import { articleViewCount, displayCount } from '../analytics'
+
+function queryText(value) {
+  return typeof value === 'string' ? value.trim().slice(0, 100) : ''
+}
 
 export default {
   name: 'Articles',
-  components: {
-    HomeFilled,
-    Calendar,
-    View,
-  },
-  data() {
-    return {
-      searchKeyword: '',
-      activeCategory: '全部',
-      categories: ['全部', 'Vue', 'Node.js', 'TypeScript', 'Docker', '算法', '随笔'],
-      articles: [
-        {
-          id: 1,
-          title: 'Vue 3 组合式 API 最佳实践',
-          summary: '深入探讨 Composition API 的使用技巧，包括 ref、reactive、computed 等核心概念的实际应用场景。',
-          category: 'Vue',
-          date: '2026-08-10',
-          views: 2340,
-          cover: 'https://shadow.elemecdn.com/app/element/hamburger.9cf7b091-55e9-11e9-a976-7f4d0b07eef6.png',
-        },
-        {
-          id: 2,
-          title: 'Node.js 性能优化实战指南',
-          summary: '从事件循环到内存管理，全面解析 Node.js 应用性能瓶颈，并提供可落地的优化方案。',
-          category: 'Node.js',
-          date: '2026-08-05',
-          views: 1890,
-          cover: 'https://shadow.elemecdn.com/app/element/hamburger.9cf7b091-55e9-11e9-a976-7f4d0b07eef6.png',
-        },
-        {
-          id: 3,
-          title: 'Docker 容器化部署全攻略',
-          summary: '手把手教你将前端项目容器化，涵盖 Dockerfile 编写、多阶段构建与 CI/CD 集成。',
-          category: 'Docker',
-          date: '2026-07-28',
-          views: 1560,
-          cover: 'https://shadow.elemecdn.com/app/element/hamburger.9cf7b091-55e9-11e9-a976-7f4d0b07eef6.png',
-        },
-        {
-          id: 4,
-          title: 'TypeScript 高级类型体操',
-          summary: '掌握泛型、条件类型、映射类型等高级特性，让你的代码更加类型安全。',
-          category: 'TypeScript',
-          date: '2026-07-20',
-          views: 3200,
-          cover: 'https://shadow.elemecdn.com/app/element/hamburger.9cf7b091-55e9-11e9-a976-7f4d0b07eef6.png',
-        },
-        {
-          id: 5,
-          title: '前端工程化实践之路',
-          summary: '从 Webpack 到 Vite，从 ESLint 到 Husky，构建现代化的前端工程体系。',
-          category: 'Vue',
-          date: '2026-07-15',
-          views: 2780,
-          cover: 'https://shadow.elemecdn.com/app/element/hamburger.9cf7b091-55e9-11e9-a976-7f4d0b07eef6.png',
-        },
-        {
-          id: 6,
-          title: 'LeetCode 刷题心得分享',
-          summary: '算法学习不是死记硬背，分享我的刷题方法论和常见题型解题思路。',
-          category: '算法',
-          date: '2026-07-08',
-          views: 4100,
-          cover: 'https://shadow.elemecdn.com/app/element/hamburger.9cf7b091-55e9-11e9-a976-7f4d0b07eef6.png',
-        },
-      ],
-    }
-  },
+  data() { return { searchInput: '', topics } },
   computed: {
-    filteredArticles() {
-      let result = this.articles
-      if (this.activeCategory !== '全部') {
-        result = result.filter(a => a.category === this.activeCategory)
-      }
-      if (this.searchKeyword) {
-        result = result.filter(a => a.title.includes(this.searchKeyword))
-      }
-      return result
+    keyword() { return queryText(this.$route.query.q) },
+    selectedTopic() { return topics.find(topic => topic.name === this.$route.query.topic)?.name || null },
+    activeTag() { return queryText(this.$route.query.tag) || null },
+    order() { return this.$route.query.sort === 'oldest' ? 'oldest' : 'recent' },
+    filteredPosts() {
+      const terms = this.keyword.toLowerCase().split(/\s+/).filter(Boolean)
+      const posts = publishedArticles.filter(post => {
+        if (this.selectedTopic && post.category !== this.selectedTopic) return false
+        if (this.activeTag && !post.tags?.includes(this.activeTag)) return false
+        const haystack = [post.title, post.summary, post.category, ...(post.tags || [])].join(' ').toLowerCase()
+        return terms.every(term => haystack.includes(term))
+      })
+      return this.order === 'oldest' ? posts.reverse() : posts
     },
+  },
+  watch: {
+    keyword: { immediate: true, handler(value) { this.searchInput = value } },
   },
   methods: {
-    goDetail(id) {
-      this.$router.push(`/article/${id}`)
+    articleDate,
+    articleLink,
+    estimateReadingMinutes,
+    readingCount(id) { return displayCount(articleViewCount(id)) },
+    applyFilters(changes) {
+      const next = { q: this.keyword, topic: this.selectedTopic, tag: this.activeTag, sort: this.order, ...changes }
+      const query = {}
+      if (next.q) query.q = next.q
+      if (next.topic) query.topic = next.topic
+      if (next.tag) query.tag = next.tag
+      if (next.sort === 'oldest') query.sort = 'oldest'
+      return this.$router.push({ name: 'Articles', query })
     },
+    applySearch() { this.searchInput = queryText(this.searchInput); return this.applyFilters({ q: this.searchInput }) },
+    clearSearch() { this.searchInput = ''; return this.applyFilters({ q: null }) },
+    clearFilters() { this.searchInput = ''; return this.$router.push({ name: 'Articles' }) },
   },
 }
 </script>
 
 <style scoped>
-/* 页面标题 */
-.page-header {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-  color: #fff;
-  text-align: center;
-  padding: 80px 24px 60px;
-}
-
-.page-header h1 {
-  font-size: 40px;
-  font-weight: 700;
-  margin-bottom: 12px;
-}
-
-.page-header p {
-  font-size: 16px;
-  color: #a0c4ff;
-}
-
-/* 固定返回按钮 */
-.back-home-fixed {
-  position: fixed;
-  top: 24px;
-  right: 24px;
-  z-index: 1000;
-}
-
-.back-home-fixed .el-button {
-  background-color: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  transition: all 0.3s ease;
-}
-
-.back-home-fixed .el-button:hover {
-  background-color: #fff;
-  transform: scale(1.1);
-}
-
-/* 筛选区域 */
-.filter-section {
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: 40px 24px 20px;
-}
-
-.filter-container {
-  text-align: center;
-}
-
-.search-input {
-  max-width: 500px;
-  margin-bottom: 20px;
-}
-
-.category-tags {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
-.category-tag {
-  cursor: pointer;
-  padding: 0 16px;
-  height: 32px;
-  line-height: 32px;
-}
-
-/* 文章列表 */
-.articles-list {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px 24px 60px;
-}
-
-.article-col {
-  margin-bottom: 24px;
-}
-
-.article-card {
-  border-radius: 12px;
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-}
-
-.article-card:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
-}
-
-.article-cover {
-  position: relative;
-  height: 180px;
-  overflow: hidden;
-}
-
-.article-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.article-category {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  background-color: #409eff;
-  color: #fff;
-  font-size: 12px;
-  padding: 4px 12px;
-  border-radius: 20px;
-}
-
-.article-body {
-  padding: 20px;
-}
-
-.article-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #303133;
-  margin-bottom: 10px;
-  line-height: 1.4;
-}
-
-.article-summary {
-  font-size: 14px;
-  color: #606266;
-  line-height: 1.6;
-  margin-bottom: 16px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.article-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-  color: #909399;
-}
-
-.article-meta .el-icon {
-  margin-right: 4px;
-  vertical-align: middle;
-}
-
-/* 分页 */
-.pagination-section {
-  display: flex;
-  justify-content: center;
-  padding-bottom: 80px;
-}
-
-.center-pagination {
-  display: inline-flex;
-}
-
-/* 响应式 */
-@media (max-width: 768px) {
-  .page-header h1 {
-    font-size: 28px;
-  }
+.archive { max-width: 922px; padding-top: clamp(30px, 6vw, 63px); }
+.archive-heading h1 { margin: 9px 0 11px; font-size: clamp(34px, 6vw, 53px); line-height: 1.16; letter-spacing: -.035em; }
+.archive-heading > p:last-child { color: var(--text); line-height: 1.7; }
+.filter-panel { margin-top: 25px; padding: clamp(13px, 3vw, 22px); border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.search-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; }
+.search-input { min-width: 0; position: relative; }
+.search-input svg { position: absolute; inset: 12px auto auto 12px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.search-input input, .sort-control select { width: 100%; min-height: 42px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--page); color: var(--ink); font-size: 14px; }
+.search-input input { padding: 8px 12px 8px 39px; }
+.search-input input::placeholder { color: var(--muted); }
+.topic-filter, .active-filters { display: flex; flex-wrap: wrap; gap: 7px; }
+.topic-filter { margin-top: 14px; }
+.filter-chip { min-height: 31px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 13px; overflow-wrap: anywhere; cursor: pointer; }
+.filter-chip:hover, .filter-chip.selected, .filter-chip[aria-pressed='true'] { color: var(--brand); background: var(--brand-soft); }
+.filter-chip[aria-pressed='true'] { border-color: var(--focus); font-weight: 650; }
+.results { margin-top: 23px; }
+.results-bar, .results-summary, .sort-control { display: flex; align-items: center; gap: 9px; }
+.results-bar { justify-content: space-between; padding-bottom: 11px; border-bottom: 1px solid var(--line); }
+.results-summary h2 { font-size: 21px; }
+.results-count, .sort-control { color: var(--muted); font-size: 13px; }
+.sort-control select { width: auto; min-height: 36px; padding: 5px 8px; font-family: inherit; }
+.active-filters { margin-top: 12px; }
+.archive-row { padding: 19px 0; }
+.archive-row h3 { margin: 7px 0 6px; font-size: clamp(18px, 3vw, 22px); line-height: 1.42; }
+.archive-tags { margin-top: 11px; }
+.tag-link { display: inline-block; border: 1px solid transparent; cursor: pointer; }
+.tag-link:hover, .tag-link[aria-pressed='true'] { color: var(--brand); background: var(--brand-soft); border-color: var(--line); }
+.archive-empty { margin-top: 16px; }
+.archive-empty h3 { margin-bottom: 9px; }
+@media (max-width: 500px) {
+  .archive-row { padding-block: 17px; }
+  .results-summary h2 { font-size: 19px; }
 }
 </style>

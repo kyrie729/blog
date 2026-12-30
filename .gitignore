@@ -1,11 +1,14 @@
 .DS_Store
 node_modules
 /dist
+/.analytics-data/
+/.workbuddy/
 
-
-# local env files
-.env.local
-.env.*.local
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.npmrc
 
 # Log files
 npm-debug.log*
